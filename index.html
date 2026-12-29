@@ -198,6 +198,18 @@ addEventListener('change',e=>{const k=e.target.dataset.r;if(k){db.rates[k]=+e.ta
  if(e.target.id!=='file')return;
  e.target.files[0]?.text().then(s=>{const d=JSON.parse(s);if(!d.rates||![d.bills,d.drivers,d.cars,d.exp].every(Array.isArray))throw 0;db=d;save();draw();toast('Backup restored')}).catch(()=>toast('This file is not a backup from this app'));
 });
+ /* partner share */
+const monthPage=pages.Month;
+pages.Month=()=>{
+ const p=range('Month'),k=iso(p.a).slice(0,7);
+ const net=sum(within(paid(),p),profit)-sum(within(db.exp,p),e=>+e.amt);
+ const box=[['Bilal','b'],['Yaseen','y']].map(([name,c])=>{
+  const per=db.rates[c+k]??10;
+  return `<label>${name} %<input type="number" data-r="${c+k}" value="${per}"></label>`+card(name+' can take',R(Math.max(net,0)*per/100),'#157f3b');
+ }).join('');
+ return monthPage()+`<div class="c"><h2>Our share</h2>${box}</div>`;
+};
+addEventListener('change',e=>{if(e.target.dataset.r&&tab==='Month')draw()});
 gate('Loading…');
 auth.onAuthStateChanged(u=>{
  stops.forEach(x=>x());stops=[];ready.clear();known.clear();db.bills=[];db.exp=[];db.drivers=[];db.cars=[];
