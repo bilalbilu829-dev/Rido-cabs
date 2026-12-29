@@ -73,7 +73,6 @@ let f=blank(),tab='Bill',off=0,mode='Week',raw='';
 /* calculations */
 const rt=b=>b.rates||db.rates;
 const due=b=>r2(+b.cash-+b.earn+rent(b)+ins(b)-+b.toll+(+b.exp));
-const due=b=>r2(+b.cash-+b.earn+rent(b)+ins(b)-+b.toll-+b.exp);
 const profit=b=>b.days*(+rt(b).dr+ +rt(b).di-rt(b).or-rt(b).oi);
 
 const billText=()=>`🙋‍♂️Hi: ${f.driver}
