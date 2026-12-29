@@ -205,6 +205,7 @@ auth.onAuthStateChanged(u=>{
  if(!ALLOWED.includes(u.email.toLowerCase())){auth.signOut().then(()=>gate('This account does not have access'));return}
  $('#v').innerHTML='<div class="c"><h2>Loading…</h2></div>';listen();
 });
+</script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
 /* Uber screenshot reader */
@@ -256,5 +257,6 @@ addEventListener('change',async e=>{
  }catch(err){say('Could not read. Check the internet and try again.')}
 });
 </script>
- 
+</body></html>
+
 </script></body></html>
