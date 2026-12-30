@@ -42,9 +42,9 @@ firebase.initializeApp({
 </script>
 <script>
 const $=s=>document.querySelector(s),ALLOWED=['muhdyaseenckd@gmail.com','bilaltk829@gmail.com'];
-let db={rates:{dr:1300,di:50,or:1050,oi:30},drivers:[],cars:[],bills:[],exp:[]};
+let db={rates:{dr:1300,di:50,or:1050,oi:30,o6:1075},drivers:[],cars:[],cars26:[],bills:[],exp:[]};
 const auth=firebase.auth(),fs=firebase.firestore(),known=new Map();
-const records=()=>[['meta/config',{rates:db.rates,drivers:db.drivers,cars:db.cars}],...db.bills.map(x=>['bills/'+x.id,x]),...db.exp.map(x=>['exp/'+x.id,x])];
+const records=()=>[['meta/config',{rates:db.rates,drivers:db.drivers,cars:db.cars,cars26:db.cars26}],...db.bills.map(x=>['bills/'+x.id,x]),...db.exp.map(x=>['exp/'+x.id,x])];
 const failed=()=>toast('Could not sync. Check the internet and reload.');
 /* writes only what changed, so one person's save does not replace the other's bills */
 function save(){
@@ -60,7 +60,7 @@ function listen(){
   for(const p of[...known.keys()])if(p.startsWith(c+'/'))known.delete(p);
   db[c].forEach(x=>known.set(c+'/'+x.id,JSON.stringify(x)));got(c,q.metadata.hasPendingWrites)},failed));
  stops.push(fs.doc('meta/config').onSnapshot(d=>{
-  if(d.exists){const{rates,drivers,cars}=d.data();Object.assign(db,{rates,drivers,cars});known.set('meta/config',JSON.stringify({rates,drivers,cars}))}
+  if(d.exists){const{rates,drivers,cars,cars26=[]}=d.data();rates.o6??=1075;Object.assign(db,{rates,drivers,cars,cars26});known.set('meta/config',JSON.stringify({rates,drivers,cars,cars26}))}
   got('meta',d.metadata.hasPendingWrites)},failed));
 }
 function gate(msg){$('#n').innerHTML='';$('#v').innerHTML=`<div class="c"><h2>${msg}</h2><button class="btn" id="login">Sign in with Google</button></div>`}
@@ -76,7 +76,9 @@ let f=blank(),tab='Bill',off=0,mode='Week',raw='',shotMsg='';
 const rt=b=>b.rates||db.rates;
 const rent=b=>b.days*rt(b).dr, ins=b=>b.days*rt(b).di;
 const due=b=>r2(+b.cash-+b.earn+rent(b)+ins(b)-+b.toll+(+b.exp));
-const profit=b=>b.days*(+rt(b).dr+ +rt(b).di-rt(b).or-rt(b).oi);
+const is26=b=>(db.cars26||[]).includes(b.car);
+const ownerRent=b=>is26(b)?(rt(b).o6??rt(b).or):rt(b).or;
+const profit=b=>b.days*(+rt(b).dr+ +rt(b).di-ownerRent(b)-rt(b).oi);
 
 const billText=()=>`🙋‍♂️Hi: ${f.driver}
 📆DATE: ${dmy(f.date)}
@@ -100,7 +102,7 @@ function parse(t){
  f=blank();
  const n=norm(get('\\bHi|Driver|Name')),c=norm(get('Cab Number|Vehicle'));
  f.driver=db.drivers.find(d=>n&&norm(d)===n)||'';
- f.car=db.cars.find(x=>c&&(norm(x)===c||norm(x).endsWith(c)))||'';
+ f.car=[...db.cars,...db.cars26].find(x=>c&&(norm(x)===c||norm(x).endsWith(c)))||'';
  const d=get('DATE').match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);
  if(d)f.date=(d[3].length==2?'20'+d[3]:d[3])+'-'+d[2].padStart(2,'0')+'-'+d[1].padStart(2,'0');
  f.days=+num('Days')||1;f.trips=num('Trips?');f.acc=num('Acceptance');
@@ -201,7 +203,7 @@ function report(m){
  card('Cash collected',R(sum(b,z=>+z.cash)),'#087f7a')+card('Business expenses',R(x),'#cc1f1f')+
  card('To pay drivers',R(sum(open,z=>Math.max(-due(z),0))),'#7446d1')+card('To collect',R(sum(open,z=>Math.max(due(z),0))),'#157f3b')+'</div>'+
  list(m==='Week'?'Profit this week':'Profit by day',line(days.map(d=>sum(b.filter(z=>z.date===d),profit)),days.map(d=>+d.slice(8)),m==='Week'?'#1765d8':'#157f3b'))+
- (m==='Week'?list('Vehicle trips',db.cars.map(c=>`<div class="row"><b>${esc(c)}</b><span>${sum(b.filter(z=>z.car===c),z=>+z.trips)} trips</span></div>`).join(''),'Add vehicles in Settings.'):list('Last 6 months',six()));
+ (m==='Week'?list('Vehicle trips',[...db.cars,...db.cars26].map(c=>`<div class="row"><b>${esc(c)}</b><span>${sum(b.filter(z=>z.car===c),z=>+z.trips)} trips</span></div>`).join(''),'Add vehicles in Settings.'):list('Last 6 months',six()));
 }
 /* partner share */
 function share(){
@@ -217,7 +219,7 @@ const pages={
 Bill:()=>`<div class="c"><h2>Upload screenshot</h2><label>Select 1 or 2 Uber screenshots<input type="file" id="shots" accept="image/*" multiple></label><small id="shotmsg">${shotMsg}</small></div>
 <div class="c"><h2>Paste bill</h2><textarea id="raw" rows="8" placeholder="Paste the bill text here">${esc(raw)}</textarea><button class="btn" data-a="fill">Fill from bill</button></div>
 <div class="c"><pre id="pre">${esc(billText())}</pre><button class="btn gr" data-a="savebill">Save bill</button><button class="btn" data-a="copy">Copy bill</button></div>
-<div class="c"><h2>Bill details</h2>${sel('driver','Driver',db.drivers)}${sel('car','Vehicle number',db.cars)}<div class="two">${inp('date','Date','date')}${inp('days','Days')}${inp('trips','Trips')}${inp('acc','Acceptance %')}${inp('earn','Total earnings')}${inp('cash','Cash collected')}${inp('toll','Toll / refund')}${inp('exp','Expense')}</div></div>`+
+<div class="c"><h2>Bill details</h2>${sel('driver','Driver',db.drivers)}${sel('car','Vehicle number',[...db.cars,...db.cars26])}<div class="two">${inp('date','Date','date')}${inp('days','Days')}${inp('trips','Trips')}${inp('acc','Acceptance %')}${inp('earn','Total earnings')}${inp('cash','Cash collected')}${inp('toll','Toll / refund')}${inp('exp','Expense')}</div></div>`+
 list('Saved bills',db.bills.map(b=>`<div class="row"><div><b>${esc(b.driver)}</b><small>${b.date} • ${esc(b.car)}</small></div><button class="del" data-a="delbill" data-i="${b.id}">Delete</button></div>`).reverse().join(''),'No saved bills yet.'),
 Payments:()=>{const o=db.bills.filter(b=>!b.paid);return hero('To collect from drivers',R(sum(o,b=>Math.max(due(b),0))),`${o.length} bills pending, you owe ${R(sum(o,b=>Math.max(-due(b),0)))}`)+
  o.map(b=>`<div class="c"><h2>${esc(b.driver)}</h2><small>${dmy(b.date)} • ${esc(b.car)}</small><b>${owes(b)}</b><button class="btn gr" data-a="accept" data-i="${b.id}">Accept payment</button></div>`).join('')+
@@ -227,10 +229,10 @@ Drivers:()=>{const p=range(mode),all=within(paid(),p);return `<div class="tabs">
  ([...new Set(all.map(b=>b.driver))].map(d=>{const b=all.filter(x=>x.driver===d),a=b.filter(x=>x.acc!=='');return `<div class="c"><h2>${esc(d)}</h2><div class="grid">`+card('Trips',sum(b,x=>+x.trips),'#7446d1')+card('Acceptance',a.length?Math.round(sum(a,x=>+x.acc)/a.length)+'%':'–','#1765d8')+card('Earnings',R(sum(b,x=>+x.earn)),'#b98800')+card('Driver paid',R(sum(b,due)),'#157f3b')+card('Final amount',R(-sum(b,due)),'#087f7a')+card('Your profit',R(sum(b,profit)),'#157f3b')+'</div></div>'}).join('')||list('','','No accepted bills in this period.'))},
 Expenses:()=>{const p=range('Month'),e=within(db.exp,p);return nav(p)+hero('Business expenses',R(sum(e,x=>+x.amt)))+`<div class="c"><label>Date<input id="ed" type="date" value="${iso(new Date())}"></label><label>Details<input id="et" placeholder="Service, repair, EMI"></label><label>Amount ₹<input id="ea" type="number"></label><button class="btn" data-a="addexp">Add expense</button></div>`+
  list('',e.map(x=>`<div class="row"><div><b>${esc(x.text)}</b><small>${dmy(x.date)}</small></div><span>${R(+x.amt)}<button class="del" data-a="delexp" data-i="${x.id}">Delete</button></span></div>`).join(''),'No expenses this month.')},
-Settings:()=>`<div class="c"><h2>Daily rates ₹</h2><div class="two">${[['dr','Driver rent'],['di','Driver insurance'],['or','Owner rent'],['oi','Your insurance']].map(([k,l])=>`<label>${l}<input type="number" data-r="${k}" value="${db.rates[k]}"></label>`).join('')}</div></div>
+Settings:()=>`<div class="c"><h2>Daily rates ₹</h2><div class="two">${[['dr','Driver rent'],['di','Driver insurance'],['or','Owner rent (2025 cars)'],['o6','Owner rent (2026 cars)'],['oi','Your insurance']].map(([k,l])=>`<label>${l}<input type="number" data-r="${k}" value="${db.rates[k]}"></label>`).join('')}</div></div>
 <div class="c"><small>Signed in as ${esc(auth.currentUser.email)}</small><button class="btn" id="logout">Sign out</button></div>
 <div class="c"><h2>Backup</h2><small>Save a copy, then upload it to your Google Drive.</small><button class="btn" data-a="backup">Save backup file</button><label>Restore from a backup file<input type="file" id="file" accept=".json"></label></div>`+
-[['drivers','Driver info','Driver name'],['cars','Vehicle info','Vehicle number']].map(([k,t,ph])=>`<div class="c"><h2>${t}</h2>${db[k].map((x,i)=>`<div class="row"><b>${esc(x)}</b><button class="del" data-a="del_${k}" data-i="${i}">Delete</button></div>`).join('')}<input id="new_${k}" placeholder="${ph}"><button class="btn" data-a="add_${k}">Add</button></div>`).join('')
+[['drivers','Driver info','Driver name'],['cars','2025 model vehicles','Vehicle number'],['cars26','2026 model vehicles','Vehicle number']].map(([k,t,ph])=>`<div class="c"><h2>${t}</h2>${db[k].map((x,i)=>`<div class="row"><b>${esc(x)}</b><button class="del" data-a="del_${k}" data-i="${i}">Delete</button></div>`).join('')}<input id="new_${k}" placeholder="${ph}"><button class="btn" data-a="add_${k}">Add</button></div>`).join('')
 };
 const icons={Bill:'🧾',Payments:'🕘',Week:'📅',Month:'📊',Drivers:'👥',Expenses:'👛',Settings:'⚙️'};
 function draw(){$('#v').innerHTML=pages[tab]();$('#n').innerHTML=Object.keys(icons).map(k=>`<button class="${k===tab?'on':''}" data-t="${k}"><i>${icons[k]}</i>${k}</button>`).join('')}
@@ -254,7 +256,7 @@ addEventListener('click',e=>{
  else if(a==='mode'){mode=i;off=0}
  else if(a==='addexp'){const amt=+$('#ea').value,text=$('#et').value.trim();if(!amt||!text||!$('#ed').value)return toast('Fill date, details and amount');db.exp.push({id:Date.now(),date:$('#ed').value,text,amt})}
  else if(a==='delexp')db.exp=db.exp.filter(x=>x.id!=i);
- else if(a.startsWith('add_')){const k=a.slice(4),v=$('#new_'+k).value.trim();if(!v||db[k].includes(v))return;db[k].push(v)}
+ else if(a.startsWith('add_')){const k=a.slice(4),v=$('#new_'+k).value.trim();if(!v)return;if(k.startsWith('cars')&&[...db.cars,...db.cars26].includes(v)||db[k].includes(v))return toast('Already added');db[k].push(v)}
  else if(a.startsWith('del_')){if(el.textContent==='Delete'){el.textContent='Tap again';return}db[a.slice(4)].splice(i,1)}
  else if(a==='backup'){const l=document.createElement('a');l.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));l.download='ridocabs-backup-'+iso(new Date())+'.json';l.click();return}
  save();draw();
@@ -267,11 +269,11 @@ addEventListener('change',e=>{const t=e.target,k=t.dataset.r;
  if(k){db.rates[k]=+t.value;save();if(tab==='Month')draw()}
  if(t.id==='shots'&&t.files.length)readShots([...t.files]);
  if(t.id!=='file')return;
- t.files[0]?.text().then(s=>{const d=JSON.parse(s);if(!d.rates||![d.bills,d.drivers,d.cars,d.exp].every(Array.isArray))throw 0;db=d;save();draw();toast('Backup restored')}).catch(()=>toast('This file is not a backup from this app'));
+ t.files[0]?.text().then(s=>{const d=JSON.parse(s);if(!d.rates||![d.bills,d.drivers,d.cars,d.exp].every(Array.isArray))throw 0;d.cars26=d.cars26||[];d.rates.o6??=1075;db=d;save();draw();toast('Backup restored')}).catch(()=>toast('This file is not a backup from this app'));
 });
 gate('Loading…');
 auth.onAuthStateChanged(u=>{
- stops.forEach(x=>x());stops=[];ready.clear();known.clear();db.bills=[];db.exp=[];db.drivers=[];db.cars=[];
+ stops.forEach(x=>x());stops=[];ready.clear();known.clear();db.bills=[];db.exp=[];db.drivers=[];db.cars=[];db.cars26=[];
  if(!u)return gate('Sign in to continue');
  if(!ALLOWED.includes(u.email.toLowerCase())){auth.signOut().then(()=>gate('This account does not have access'));return}
  $('#v').innerHTML='<div class="c"><h2>Loading…</h2></div>';listen();
