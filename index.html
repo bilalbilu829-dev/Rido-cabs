@@ -1,5 +1,6 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Rido Cabs</title>
+<link rel="manifest" href="manifest.json">
 <style>
 *{box-sizing:border-box;margin:0}
 :root{color-scheme:light;--y:#f4b400;--g:#157f3b;--r:#cc1f1f;--k:#17181d;--m:#686c76;--b:#e1e2e6}
@@ -28,6 +29,7 @@ svg{width:100%;height:auto;font-size:11px;fill:var(--m)}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
 firebase.initializeApp({
  apiKey:"AIzaSyA0dhIhVJIo89itoPIzarixy7rh-lintKw",
@@ -68,9 +70,9 @@ const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+Stri
 const dmy=s=>s.split('-').reverse().join('/'),sum=(a,f)=>a.reduce((t,x)=>t+f(x),0);
 const toast=t=>{const d=document.createElement('div');d.textContent=t;d.style.cssText='position:fixed;bottom:100px;left:20px;right:20px;background:#17181d;color:#fff;padding:14px;border-radius:14px;text-align:center';document.body.append(d);setTimeout(()=>d.remove(),2200)};
 const blank=()=>({driver:'',car:'',date:iso(new Date()),days:1,trips:'',acc:'',earn:'',cash:'',toll:'',exp:''});
-let f=blank(),tab='Bill',off=0,mode='Week',raw='';
+let f=blank(),tab='Bill',off=0,mode='Week',raw='',shotMsg='';
 
-/* calculations */
+/* calculations: driver owes = cash - earnings + rent + insurance + expenses - refunds */
 const rt=b=>b.rates||db.rates;
 const rent=b=>b.days*rt(b).dr, ins=b=>b.days*rt(b).di;
 const due=b=>r2(+b.cash-+b.earn+rent(b)+ins(b)-+b.toll+(+b.exp));
@@ -90,6 +92,7 @@ const billText=()=>`🙋‍♂️Hi: ${f.driver}
  *Your payable amount is ₹${f.earn===''?'':due(f)}*
 ====================`;
 
+/* pasted bill text */
 function parse(t){
  const get=k=>{const m=t.match(new RegExp('(?:'+k+')[^\\S\\n]*[:\\-][^\\S\\n]*([^\\n]*)','i'));return m?m[1].replace(/[*₹]/g,'').trim():''};
  const num=k=>{const m=get(k).replace(/,/g,'').match(/-?\d+(\.\d+)?/);return m?m[0]:''};
@@ -101,8 +104,64 @@ function parse(t){
  const d=get('DATE').match(/(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/);
  if(d)f.date=(d[3].length==2?'20'+d[3]:d[3])+'-'+d[2].padStart(2,'0')+'-'+d[1].padStart(2,'0');
  f.days=+num('Days')||1;f.trips=num('Trips?');f.acc=num('Acceptance');
- f.earn=num('Total earnings?');f.cash=num('Cash collect\\w*');f.toll=num('Toll');f.exp=num('Expense');
+ f.earn=num('Total earnings?');f.cash=num('Cash collect\\w*');f.toll=num('Refunds?|Toll');f.exp=num('Expenses?');
  if(!f.driver||!f.car)toast('Select the driver and vehicle below');
+}
+
+/* Uber screenshot reader */
+function readUber(t){
+ const lines=t.split('\n').map(s=>s.trim()).filter(Boolean);
+ const get=re=>{for(let i=0;i<lines.length;i++){const m=lines[i].match(re);if(!m)continue;
+   for(const s of[lines[i].slice(m.index+m[0].length),lines[i+1]||'']){
+    const a=s.match(/[\d][\d,. ]*\d\s*\D?$/);if(!a)continue;
+    let parts=a[0].replace(/[^\d,. ]+$/,'').trim().split(/ (?=\d{3,}[.,]?\d\d$)/);
+    if(parts.length>1&&/^\d{1,2},?$/.test(parts[0]))parts=[parts.join('')];
+    const n=parts.pop().replace(/ /g,''),d=n.replace(/\D/g,'');if(d.length<3)continue;
+    const sure=/[^\d\s\-−.,|][\s]*$/.test(s.slice(0,a.index));
+    const all=[0,1,2].map(k=>d.slice(k)).filter((x,k)=>x.length>2&&(k===0||x[0]!=='0')).map(x=>+x/100);
+    return{all,sure,comma:n.includes(',')}}}
+  return null};
+ const total=get(/Total earnings/i),header=(t.match(/\d[\d,]*\.\d\d/g)||[]).map(x=>+x.replace(/,/g,''));
+ let earn='';
+ if(total){
+  const parts=[/Suggested fare/i,/Other earnings/i,/Extra added/i].map(get).filter(Boolean);
+  const sums=parts.reduce((a,p)=>a.flatMap(s=>p.all.map(v=>s+v)),[0]);
+  const ok=total.all.find(v=>sums.some(s=>Math.abs(s-v)<0.011))||total.all.find(v=>header.filter(h=>Math.abs(h-v)<0.011).length>1);
+  earn=ok||(total.sure||total.all[0]<10000?total.all[0]:total.all[1]);
+ }
+ /* the rupee sign is sometimes read as an extra first digit */
+ const other=re=>{const x=get(re);if(!x)return'';if(x.sure)return x.all[0];
+  if(!x.comma&&x.all[0]>=1000)return x.all[1];
+  return x.all.find(v=>!earn||v<=earn*1.1)??x.all[x.all.length-1]};
+ const num=re=>{const m=t.match(re);return m?m[1]:''};
+ return{trips:num(/Trips[^\n]*\n\s*(\d+)/i),acc:num(/Acceptance[^\n]*\n\s*(\d+)\s*%/i),
+  earn,cash:other(/Cash collected/i),exp:other(/^Expenses/i),toll:other(/^Refunds?\b/i)};
+}
+async function prepare(file){
+ const img=await createImageBitmap(file);
+ const s=Math.min(1400/img.width,Math.sqrt(12e6/(img.width*img.height)));
+ const c=document.createElement('canvas');c.width=img.width*s;c.height=img.height*s;
+ const x=c.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(img,0,0,c.width,c.height);
+ const d=x.getImageData(0,0,c.width,c.height),p=d.data;let total=0;
+ for(let i=0;i<p.length;i+=4){const g=.3*p[i]+.59*p[i+1]+.11*p[i+2];p[i]=p[i+1]=p[i+2]=g;total+=g}
+ if(total/(p.length/4)<128)for(let i=0;i<p.length;i+=4)p[i]=p[i+1]=p[i+2]=255-p[i];
+ x.putImageData(d,0,0);return c;
+}
+async function readShots(files){
+ const say=m=>{shotMsg=m;const el=$('#shotmsg');if(el)el.textContent=m};
+ say('Reading… please wait');
+ try{
+  const w=await Tesseract.createWorker('eng');
+  await w.setParameters({tessedit_pageseg_mode:'6'});
+  let text='';
+  for(const file of files)text+='\n'+(await w.recognize(await prepare(file))).data.text;
+  await w.terminate();
+  const r=readUber(text);
+  Object.assign(f,r);
+  const miss=Object.entries({Trips:r.trips,'Total earnings':r.earn,'Cash collected':r.cash}).filter(x=>x[1]==='').map(x=>x[0]);
+  say((miss.length?'Not read: '+miss.join(', ')+'. ':'Filled. ')+'Check the numbers, date, driver and vehicle before saving.');
+  if(tab==='Bill')draw();
+ }catch(err){say('Could not read. Check the internet and try again.')}
 }
 
 /* period */
@@ -144,16 +203,26 @@ function report(m){
  list(m==='Week'?'Profit this week':'Profit by day',line(days.map(d=>sum(b.filter(z=>z.date===d),profit)),days.map(d=>+d.slice(8)),m==='Week'?'#1765d8':'#157f3b'))+
  (m==='Week'?list('Vehicle trips',db.cars.map(c=>`<div class="row"><b>${esc(c)}</b><span>${sum(b.filter(z=>z.car===c),z=>+z.trips)} trips</span></div>`).join(''),'Add vehicles in Settings.'):list('Last 6 months',six()));
 }
+/* partner share */
+function share(){
+ const p=range('Month'),k=iso(p.a).slice(0,7);
+ const net=sum(within(paid(),p),profit)-sum(within(db.exp,p),e=>+e.amt);
+ return `<div class="c"><h2>Our share</h2>${[['Bilal','b'],['Yaseen','y']].map(([name,c])=>{
+  const per=db.rates[c+k]??10;
+  return `<label>${name} %<input type="number" data-r="${c+k}" value="${per}"></label>`+card(name+' can take',R(Math.max(net,0)*per/100),'#157f3b');
+ }).join('')}</div>`;
+}
 const owes=b=>due(b)<0?'You owe '+R(-due(b)):'Driver owes '+R(due(b));
 const pages={
-Bill:()=>`<div class="c"><h2>Paste bill</h2><textarea id="raw" rows="8" placeholder="Paste the bill text here">${esc(raw)}</textarea><button class="btn" data-a="fill">Fill from bill</button></div>
+Bill:()=>`<div class="c"><h2>Upload screenshot</h2><label>Select 1 or 2 Uber screenshots<input type="file" id="shots" accept="image/*" multiple></label><small id="shotmsg">${shotMsg}</small></div>
+<div class="c"><h2>Paste bill</h2><textarea id="raw" rows="8" placeholder="Paste the bill text here">${esc(raw)}</textarea><button class="btn" data-a="fill">Fill from bill</button></div>
 <div class="c"><pre id="pre">${esc(billText())}</pre><button class="btn gr" data-a="savebill">Save bill</button><button class="btn" data-a="copy">Copy bill</button></div>
 <div class="c"><h2>Bill details</h2>${sel('driver','Driver',db.drivers)}${sel('car','Vehicle number',db.cars)}<div class="two">${inp('date','Date','date')}${inp('days','Days')}${inp('trips','Trips')}${inp('acc','Acceptance %')}${inp('earn','Total earnings')}${inp('cash','Cash collected')}${inp('toll','Toll / refund')}${inp('exp','Expense')}</div></div>`+
 list('Saved bills',db.bills.map(b=>`<div class="row"><div><b>${esc(b.driver)}</b><small>${b.date} • ${esc(b.car)}</small></div><button class="del" data-a="delbill" data-i="${b.id}">Delete</button></div>`).reverse().join(''),'No saved bills yet.'),
 Payments:()=>{const o=db.bills.filter(b=>!b.paid);return hero('To collect from drivers',R(sum(o,b=>Math.max(due(b),0))),`${o.length} bills pending, you owe ${R(sum(o,b=>Math.max(-due(b),0)))}`)+
  o.map(b=>`<div class="c"><h2>${esc(b.driver)}</h2><small>${dmy(b.date)} • ${esc(b.car)}</small><b>${owes(b)}</b><button class="btn gr" data-a="accept" data-i="${b.id}">Accept payment</button></div>`).join('')+
  list('Recently accepted',paid().sort((a,b)=>b.paid-a.paid).slice(0,10).map(b=>`<div class="row"><div><b>${esc(b.driver)}</b><small>${dmy(b.date)} • ${owes(b)}</small></div><button class="del" data-a="undo" data-i="${b.id}">Undo</button></div>`).join(''),'Nothing accepted yet.')},
-Week:()=>report('Week'),Month:()=>report('Month'),
+Week:()=>report('Week'),Month:()=>report('Month')+share(),
 Drivers:()=>{const p=range(mode),all=within(paid(),p);return `<div class="tabs">${['Week','Month','Last 30 days'].map(m=>`<button class="${m===mode?'on':''}" data-a="mode" data-i="${m}">${m}</button>`).join('')}</div>`+nav(p)+
  ([...new Set(all.map(b=>b.driver))].map(d=>{const b=all.filter(x=>x.driver===d),a=b.filter(x=>x.acc!=='');return `<div class="c"><h2>${esc(d)}</h2><div class="grid">`+card('Trips',sum(b,x=>+x.trips),'#7446d1')+card('Acceptance',a.length?Math.round(sum(a,x=>+x.acc)/a.length)+'%':'–','#1765d8')+card('Earnings',R(sum(b,x=>+x.earn)),'#b98800')+card('Driver paid',R(sum(b,due)),'#157f3b')+card('Final amount',R(-sum(b,due)),'#087f7a')+card('Your profit',R(sum(b,profit)),'#157f3b')+'</div></div>'}).join('')||list('','','No accepted bills in this period.'))},
 Expenses:()=>{const p=range('Month'),e=within(db.exp,p);return nav(p)+hero('Business expenses',R(sum(e,x=>+x.amt)))+`<div class="c"><label>Date<input id="ed" type="date" value="${iso(new Date())}"></label><label>Details<input id="et" placeholder="Service, repair, EMI"></label><label>Amount ₹<input id="ea" type="number"></label><button class="btn" data-a="addexp">Add expense</button></div>`+
@@ -177,7 +246,7 @@ addEventListener('click',e=>{
  else if(a==='copy'){navigator.clipboard.writeText(billText()).then(()=>toast('Bill copied'),()=>toast('Could not copy'));return}
  else if(a==='savebill'){if(!f.driver||!f.car||f.earn===''||!f.date||!(f.days>0))return toast('Fill driver, vehicle, date, days and earnings');
   if(db.bills.some(x=>x.driver===f.driver&&x.date===f.date))return toast('A bill for this driver and date is already saved');
-  db.bills.push({...f,days:+f.days,id:Date.now(),rates:{...db.rates},paid:0});f=blank();raw='';toast('Bill saved to Payments')}
+  db.bills.push({...f,days:+f.days,id:Date.now(),rates:{...db.rates},paid:0});f=blank();raw='';shotMsg='';toast('Bill saved to Payments')}
  else if(a==='accept')b.paid=Date.now();
  else if(a==='undo')b.paid=0;
  else if(a==='delbill'){if(el.textContent==='Delete'){el.textContent='Tap again';return}db.bills=db.bills.filter(x=>x!==b)}
@@ -193,23 +262,13 @@ addEventListener('click',e=>{
 addEventListener('input',e=>{const t=e.target;
  if(t.id==='raw')raw=t.value;
  if(t.dataset.f){f[t.dataset.f]=t.value;$('#pre').textContent=billText()}
- });
-addEventListener('change',e=>{const k=e.target.dataset.r;if(k){db.rates[k]=+e.target.value;save()}
- if(e.target.id!=='file')return;
- e.target.files[0]?.text().then(s=>{const d=JSON.parse(s);if(!d.rates||![d.bills,d.drivers,d.cars,d.exp].every(Array.isArray))throw 0;db=d;save();draw();toast('Backup restored')}).catch(()=>toast('This file is not a backup from this app'));
 });
- /* partner share */
-const monthPage=pages.Month;
-pages.Month=()=>{
- const p=range('Month'),k=iso(p.a).slice(0,7);
- const net=sum(within(paid(),p),profit)-sum(within(db.exp,p),e=>+e.amt);
- const box=[['Bilal','b'],['Yaseen','y']].map(([name,c])=>{
-  const per=db.rates[c+k]??10;
-  return `<label>${name} %<input type="number" data-r="${c+k}" value="${per}"></label>`+card(name+' can take',R(Math.max(net,0)*per/100),'#157f3b');
- }).join('');
- return monthPage()+`<div class="c"><h2>Our share</h2>${box}</div>`;
-};
-addEventListener('change',e=>{if(e.target.dataset.r&&tab==='Month')draw()});
+addEventListener('change',e=>{const t=e.target,k=t.dataset.r;
+ if(k){db.rates[k]=+t.value;save();if(tab==='Month')draw()}
+ if(t.id==='shots'&&t.files.length)readShots([...t.files]);
+ if(t.id!=='file')return;
+ t.files[0]?.text().then(s=>{const d=JSON.parse(s);if(!d.rates||![d.bills,d.drivers,d.cars,d.exp].every(Array.isArray))throw 0;db=d;save();draw();toast('Backup restored')}).catch(()=>toast('This file is not a backup from this app'));
+});
 gate('Loading…');
 auth.onAuthStateChanged(u=>{
  stops.forEach(x=>x());stops=[];ready.clear();known.clear();db.bills=[];db.exp=[];db.drivers=[];db.cars=[];
@@ -217,89 +276,4 @@ auth.onAuthStateChanged(u=>{
  if(!ALLOWED.includes(u.email.toLowerCase())){auth.signOut().then(()=>gate('This account does not have access'));return}
  $('#v').innerHTML='<div class="c"><h2>Loading…</h2></div>';listen();
 });
-</script>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
-<script>
-/* Uber screenshot reader */
-let shotMsg='';
-function readUber(t){
- const cands=s=>{const n=s.replace(/[^\d.]/g,'');const a=[];
-  for(let i=0;i<3;i++){const x=n.slice(i);if(/^([1-9]\d*|0)\.\d\d$/.test(x))a.push({v:+x,g:n.slice(0,i)})}return a};
- const amt=label=>{const m=t.match(new RegExp(label+'[^\\S\\n]*\\n?\\s*([^\\n]*?\\d[\\d,]*[.,]\\d\\d)(?!\\d)','i'));return m?m[1].replace(/,(\d\d)$/,'.$1'):''};
- const fare=cands(amt('Suggested fare')),oth=cands(amt('Other earnings')),tot=cands(amt('Total earnings'));
- let earn='',seen=new Set();
- for(const T of tot)for(const F of fare)for(const O of(oth.length?oth:[{v:0,g:''}]))
-  if(earn===''&&Math.abs(F.v+O.v-T.v)<0.011){earn=T.v;[F,O,T].forEach(x=>x.g&&seen.add(x.g))}
- const all=(t.match(/\d[\d,]*\.\d\d/g)||[]).flatMap(m=>cands(m).map(x=>x.v));
- if(earn===''){const T=tot.find(x=>all.filter(v=>v===x.v).length>1);if(T){earn=T.v;if(T.g)seen.add(T.g)}}
- const pick=c=>{if(!c.length)return'';const ok=c.filter(x=>!earn||x.v<=earn*1.1);
-  return(ok.find(x=>seen.has(x.g))||ok[0]||c[c.length-1]).v};
- const cash=pick(cands(amt('Cash collected'))),exp=pick(cands(amt('\\nExpenses').trim().split(/\s+/).pop()||''));
- const num=re=>{const m=t.match(re);return m?m[1]:''};
- return{trips:num(/Trips[^\n]*\n\s*(\d+)/i),acc:num(/Acceptance[^\n]*\n\s*(\d+)\s*%/i),
-  earn,cash,exp};
-}
-async function prepare(file){
- const img=await createImageBitmap(file);
- const s=Math.min(1400/img.width,Math.sqrt(12e6/(img.width*img.height)));
- const c=document.createElement('canvas');c.width=img.width*s;c.height=img.height*s;
- const x=c.getContext('2d');x.drawImage(img,0,0,c.width,c.height);
- const d=x.getImageData(0,0,c.width,c.height),p=d.data;let total=0;
- for(let i=0;i<p.length;i+=4){const g=.3*p[i]+.59*p[i+1]+.11*p[i+2];p[i]=p[i+1]=p[i+2]=g;total+=g}
- if(total/(p.length/4)<128)for(let i=0;i<p.length;i+=4)p[i]=p[i+1]=p[i+2]=255-p[i];
- x.putImageData(d,0,0);return c;
-}
-const oldBill=pages.Bill;
-pages.Bill=()=>`<div class="c"><h2>Upload screenshot</h2><label>Select 1 or 2 Uber screenshots<input type="file" id="shots" accept="image/*" multiple></label><small id="shotmsg">${shotMsg}</small></div>`+oldBill();
-addEventListener('change',async e=>{
- if(e.target.id!=='shots'||!e.target.files.length)return;
- const say=m=>{shotMsg=m;const el=$('#shotmsg');if(el)el.textContent=m};
- say('Reading… please wait');
- try{
-  const w=await Tesseract.createWorker('eng');
-  await w.setParameters({tessedit_pageseg_mode:'6'});
-  let text='';
-  for(const file of e.target.files)text+='\n'+(await w.recognize(await prepare(file))).data.text;
-  await w.terminate();
-  const r=readUber(text);
-  Object.assign(f,r,{toll:''});
-  const miss=Object.entries({Trips:r.trips,'Total earnings':r.earn,'Cash collected':r.cash}).filter(x=>x[1]==='').map(x=>x[0]);
-  say((miss.length?'Not read: '+miss.join(', ')+'. ':'Filled. ')+'Check the numbers, date, driver and vehicle before saving.');
-  if(tab==='Bill')draw();
- }catch(err){say('Could not read. Check the internet and try again.')}
-});
-</script>
-</body></html>
-<script>
-/* better amount reading */
-readUber=function(t){
- const lines=t.split('\n').map(s=>s.trim()).filter(Boolean);
- const get=re=>{for(let i=0;i<lines.length;i++){const m=lines[i].match(re);if(!m)continue;
-   for(const s of[lines[i].slice(m.index+m[0].length),lines[i+1]||'']){
-    const a=s.match(/[\d][\d,. ]*\d\s*\D?$/);if(!a)continue;
-    let raw=a[0].replace(/[^\d,. ]+$/,'').trim().split(/ (?=\d{3,}[.,]?\d\d$)/);
-    if(raw.length>1&&/^\d{1,2},?$/.test(raw[0]))raw=[raw.join('')];
-    raw=raw.pop().replace(/ /g,'');
-    const d=raw.replace(/\D/g,'');if(d.length<3)continue;
-    const sign=/[^\d\s\-−.,|][\s]*$/.test(s.slice(0,a.index));
-    const all=[0,1,2].map(n=>d.slice(n)).filter((x,n)=>x.length>2&&(n===0||x[0]!=='0')).map(x=>+x/100);
-    return{all,sure:sign,comma:raw.includes(',')}}}
-  return null};
- const total=get(/Total earnings/i),header=(t.match(/\d[\d,]*\.\d\d/g)||[]).map(x=>+x.replace(/,/g,''));
- let earn='';
- if(total){
-  const parts=[/Suggested fare/i,/Other earnings/i,/Extra added/i].map(get).filter(Boolean);
-  const sums=parts.reduce((a,p)=>a.flatMap(s=>p.all.map(v=>s+v)),[0]);
-  const ok=total.all.find(v=>sums.some(s=>Math.abs(s-v)<0.011))||total.all.find(v=>header.filter(h=>Math.abs(h-v)<0.011).length>1);
-  earn=ok||(total.sure?total.all[0]:total.all[0]<10000?total.all[0]:total.all[1]);
- }
- const other=re=>{const x=get(re);if(!x)return'';if(x.sure)return x.all[0];
-  if(!x.comma&&x.all[0]>=1000)return x.all[1];
-  return x.all.find(v=>!earn||v<=earn*1.1)??x.all[x.all.length-1]};
- const num=re=>{const m=t.match(re);return m?m[1]:''};
- return{trips:num(/Trips[^\n]*\n\s*(\d+)/i),acc:num(/Acceptance[^\n]*\n\s*(\d+)\s*%/i),
-  earn,cash:other(/Cash collected/i),exp:other(/^Expenses/i)};
-};
-</script>
-
 </script></body></html>
