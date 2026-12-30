@@ -270,5 +270,36 @@ addEventListener('change',async e=>{
 });
 </script>
 </body></html>
+<script>
+/* better amount reading */
+readUber=function(t){
+ const lines=t.split('\n').map(s=>s.trim()).filter(Boolean);
+ const get=re=>{for(let i=0;i<lines.length;i++){const m=lines[i].match(re);if(!m)continue;
+   for(const s of[lines[i].slice(m.index+m[0].length),lines[i+1]||'']){
+    const a=s.match(/[\d][\d,. ]*\d\s*\D?$/);if(!a)continue;
+    let raw=a[0].replace(/[^\d,. ]+$/,'').trim().split(/ (?=\d{3,}[.,]?\d\d$)/);
+    if(raw.length>1&&/^\d{1,2},?$/.test(raw[0]))raw=[raw.join('')];
+    raw=raw.pop().replace(/ /g,'');
+    const d=raw.replace(/\D/g,'');if(d.length<3)continue;
+    const sign=/[^\d\s\-−.,|][\s]*$/.test(s.slice(0,a.index));
+    const all=[0,1,2].map(n=>d.slice(n)).filter((x,n)=>x.length>2&&(n===0||x[0]!=='0')).map(x=>+x/100);
+    return{all,sure:sign,comma:raw.includes(',')}}}
+  return null};
+ const total=get(/Total earnings/i),header=(t.match(/\d[\d,]*\.\d\d/g)||[]).map(x=>+x.replace(/,/g,''));
+ let earn='';
+ if(total){
+  const parts=[/Suggested fare/i,/Other earnings/i,/Extra added/i].map(get).filter(Boolean);
+  const sums=parts.reduce((a,p)=>a.flatMap(s=>p.all.map(v=>s+v)),[0]);
+  const ok=total.all.find(v=>sums.some(s=>Math.abs(s-v)<0.011))||total.all.find(v=>header.filter(h=>Math.abs(h-v)<0.011).length>1);
+  earn=ok||(total.sure?total.all[0]:total.all[0]<10000?total.all[0]:total.all[1]);
+ }
+ const other=re=>{const x=get(re);if(!x)return'';if(x.sure)return x.all[0];
+  if(!x.comma&&x.all[0]>=1000)return x.all[1];
+  return x.all.find(v=>!earn||v<=earn*1.1)??x.all[x.all.length-1]};
+ const num=re=>{const m=t.match(re);return m?m[1]:''};
+ return{trips:num(/Trips[^\n]*\n\s*(\d+)/i),acc:num(/Acceptance[^\n]*\n\s*(\d+)\s*%/i),
+  earn,cash:other(/Cash collected/i),exp:other(/^Expenses/i)};
+};
+</script>
 
 </script></body></html>
