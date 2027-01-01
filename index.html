@@ -23,7 +23,7 @@ small{color:var(--m);display:block}
 .tabs{display:flex;background:var(--b);border-radius:18px;padding:4px;margin-bottom:12px}.tabs button{flex:1;border:0;background:none;padding:11px;border-radius:14px;font:inherit;color:var(--k)}.tabs .on{background:#fff}
 pre{white-space:pre-wrap;font:15px/1.5 system-ui}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid var(--b);padding:8px 2px calc(8px + env(safe-area-inset-bottom))}
-nav button{flex:1;border:0;background:none;font:11px system-ui;color:var(--m)}nav i{display:block;font-style:normal;font-size:20px;border-radius:20px;padding:3px}nav .on{color:var(--k);font-weight:700}nav .on i{background:var(--y)}
+nav button{flex:1;border:0;background:none;font:10px system-ui;color:var(--m)}nav i{display:block;font-style:normal;font-size:20px;border-radius:20px;padding:3px}nav .on{color:var(--k);font-weight:700}nav .on i{background:var(--y)}
 svg{width:100%;height:auto;font-size:11px;fill:var(--m)}
 </style></head><body><h1>Rido <span>Cabs</span></h1><main id="v"></main><nav id="n"></nav>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -42,9 +42,9 @@ firebase.initializeApp({
 </script>
 <script>
 const $=s=>document.querySelector(s),ALLOWED=['muhdyaseenckd@gmail.com','bilaltk829@gmail.com'];
-let db={rates:{dr:1300,di:50,or:1050,oi:30,o6:1075},drivers:[],cars:[],cars26:[],bills:[],exp:[]};
+let db={rates:{dr:1300,di:50,or:1050,oi:30,o6:1075},drivers:[],cars:[],cars26:[],inc:{},bills:[],exp:[]};
 const auth=firebase.auth(),fs=firebase.firestore(),known=new Map();
-const records=()=>[['meta/config',{rates:db.rates,drivers:db.drivers,cars:db.cars,cars26:db.cars26}],...db.bills.map(x=>['bills/'+x.id,x]),...db.exp.map(x=>['exp/'+x.id,x])];
+const records=()=>[['meta/config',{rates:db.rates,drivers:db.drivers,cars:db.cars,cars26:db.cars26,inc:db.inc}],...db.bills.map(x=>['bills/'+x.id,x]),...db.exp.map(x=>['exp/'+x.id,x])];
 const failed=()=>toast('Could not sync. Check the internet and reload.');
 /* writes only what changed, so one person's save does not replace the other's bills */
 function save(){
@@ -60,7 +60,7 @@ function listen(){
   for(const p of[...known.keys()])if(p.startsWith(c+'/'))known.delete(p);
   db[c].forEach(x=>known.set(c+'/'+x.id,JSON.stringify(x)));got(c,q.metadata.hasPendingWrites)},failed));
  stops.push(fs.doc('meta/config').onSnapshot(d=>{
-  if(d.exists){const{rates,drivers,cars,cars26=[]}=d.data();rates.o6??=1075;Object.assign(db,{rates,drivers,cars,cars26});known.set('meta/config',JSON.stringify({rates,drivers,cars,cars26}))}
+  if(d.exists){const{rates,drivers,cars,cars26=[],inc={}}=d.data();rates.o6??=1075;Object.assign(db,{rates,drivers,cars,cars26,inc});known.set('meta/config',JSON.stringify({rates,drivers,cars,cars26,inc}))}
   got('meta',d.metadata.hasPendingWrites)},failed));
 }
 function gate(msg){$('#n').innerHTML='';$('#v').innerHTML=`<div class="c"><h2>${msg}</h2><button class="btn" id="login">Sign in with Google</button></div>`}
@@ -78,7 +78,12 @@ const rent=b=>b.days*rt(b).dr, ins=b=>b.days*rt(b).di;
 const due=b=>r2(+b.cash-+b.earn+rent(b)+ins(b)-+b.toll+(+b.exp));
 const is26=b=>(db.cars26||[]).includes(b.car);
 const ownerRent=b=>is26(b)?(rt(b).o6??rt(b).or):rt(b).or;
-const profit=b=>b.days*(+rt(b).dr+ +rt(b).di-ownerRent(b)-rt(b).oi);
+/* weekly incentive: each level cuts the owner rent by 25 a day, Monday to Sunday */
+const STEP=25;
+const weekOf=s=>{const d=new Date(s+'T00:00');d.setDate(d.getDate()-(d.getDay()+6)%7);return iso(d)};
+const level=(week,car)=>(db.inc||{})[week+'|'+car]||0;
+const incentive=b=>b.days*STEP*level(weekOf(b.date),b.car);
+const profit=b=>b.days*(+rt(b).dr+ +rt(b).di-ownerRent(b)-rt(b).oi)+incentive(b);
 
 const billText=()=>`🙋‍♂️Hi: ${f.driver}
 📆DATE: ${dmy(f.date)}
@@ -215,7 +220,18 @@ function share(){
  }).join('')}</div>`;
 }
 const owes=b=>due(b)<0?'You owe '+R(-due(b)):'Driver owes '+R(due(b));
+function incentivePage(){
+ const p=range('Week'),week=iso(p.a),over=iso(p.z)<iso(new Date()),cars=[...db.cars,...db.cars26];
+ const rows=cars.map((c,i)=>{
+  const n=level(week,c),days=sum(within(db.bills,p).filter(b=>b.car===c),b=>+b.days),new26=db.cars26.includes(c);
+  const base=+(new26?db.rates.o6:db.rates.or);
+  return `<div class="c"><h2>${esc(c)}</h2><small>${new26?'2026':'2025'} model • ${days} days billed</small>
+<div class="tabs" style="margin:10px 0">${[1,2,3].map(l=>`<button class="${n>=l?'on':''}" data-a="inc" data-i="${i}" data-l="${l}" ${over?'':'disabled'}>${n>=l?'✅':'⬜'} ${l}</button>`).join('')}</div>
+<b>Owner rent ${R(base-n*STEP)} / day</b><small>Extra profit ${R(days*n*STEP)}</small></div>`}).join('');
+ return nav(p)+hero('Incentive this week',R(sum(within(db.bills,p),incentive)),over?'Tick the completed incentives':'You can tick after this week ends')+(rows||list('','','Add vehicles in Settings.'));
+}
 const pages={
+Incentive:incentivePage,
 Bill:()=>`<div class="c"><h2>Upload screenshot</h2><label>Select 1 or 2 Uber screenshots<input type="file" id="shots" accept="image/*" multiple></label><small id="shotmsg">${shotMsg}</small></div>
 <div class="c"><h2>Paste bill</h2><textarea id="raw" rows="8" placeholder="Paste the bill text here">${esc(raw)}</textarea><button class="btn" data-a="fill">Fill from bill</button></div>
 <div class="c"><pre id="pre">${esc(billText())}</pre><button class="btn gr" data-a="savebill">Save bill</button><button class="btn" data-a="copy">Copy bill</button></div>
@@ -234,7 +250,7 @@ Settings:()=>`<div class="c"><h2>Daily rates ₹</h2><div class="two">${[['dr','
 <div class="c"><h2>Backup</h2><small>Save a copy, then upload it to your Google Drive.</small><button class="btn" data-a="backup">Save backup file</button><label>Restore from a backup file<input type="file" id="file" accept=".json"></label></div>`+
 [['drivers','Driver info','Driver name'],['cars','2025 model vehicles','Vehicle number'],['cars26','2026 model vehicles','Vehicle number']].map(([k,t,ph])=>`<div class="c"><h2>${t}</h2>${db[k].map((x,i)=>`<div class="row"><b>${esc(x)}</b><button class="del" data-a="del_${k}" data-i="${i}">Delete</button></div>`).join('')}<input id="new_${k}" placeholder="${ph}"><button class="btn" data-a="add_${k}">Add</button></div>`).join('')
 };
-const icons={Bill:'🧾',Payments:'🕘',Week:'📅',Month:'📊',Drivers:'👥',Expenses:'👛',Settings:'⚙️'};
+const icons={Bill:'🧾',Payments:'🕘',Week:'📅',Month:'📊',Drivers:'👥',Expenses:'👛',Settings:'⚙️',Incentive:'🎯'};
 function draw(){$('#v').innerHTML=pages[tab]();$('#n').innerHTML=Object.keys(icons).map(k=>`<button class="${k===tab?'on':''}" data-t="${k}"><i>${icons[k]}</i>${k}</button>`).join('')}
 
 addEventListener('click',e=>{
@@ -242,13 +258,14 @@ addEventListener('click',e=>{
  if(el.id==='login'){auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(()=>toast('Sign-in failed. Open this site in Chrome and try again.'));return}
  if(el.id==='logout'){auth.signOut();return}
  const {t,a,i}=el.dataset;
- if(t){tab=t;off=0;draw();scrollTo(0,0);return}
+ if(t){tab=t;off=t==='Incentive'?-1:0;draw();scrollTo(0,0);return}
  const b=db.bills.find(x=>x.id==i);
  if(a==='fill'){if(!raw.trim())return toast('Paste a bill first');parse(raw)}
  else if(a==='copy'){navigator.clipboard.writeText(billText()).then(()=>toast('Bill copied'),()=>toast('Could not copy'));return}
  else if(a==='savebill'){if(!f.driver||!f.car||f.earn===''||!f.date||!(f.days>0))return toast('Fill driver, vehicle, date, days and earnings');
   if(db.bills.some(x=>x.driver===f.driver&&x.date===f.date))return toast('A bill for this driver and date is already saved');
   db.bills.push({...f,days:+f.days,id:Date.now(),rates:{...db.rates},paid:0});f=blank();raw='';shotMsg='';toast('Bill saved to Payments')}
+ else if(a==='inc'){const p=range('Week'),car=[...db.cars,...db.cars26][i],l=+el.dataset.l;if(iso(p.z)>=iso(new Date()))return;const k=iso(p.a)+'|'+car;db.inc={...db.inc,[k]:level(iso(p.a),car)===l?l-1:l}}
  else if(a==='accept')b.paid=Date.now();
  else if(a==='undo')b.paid=0;
  else if(a==='delbill'){if(el.textContent==='Delete'){el.textContent='Tap again';return}db.bills=db.bills.filter(x=>x!==b)}
@@ -269,11 +286,11 @@ addEventListener('change',e=>{const t=e.target,k=t.dataset.r;
  if(k){db.rates[k]=+t.value;save();if(tab==='Month')draw()}
  if(t.id==='shots'&&t.files.length)readShots([...t.files]);
  if(t.id!=='file')return;
- t.files[0]?.text().then(s=>{const d=JSON.parse(s);if(!d.rates||![d.bills,d.drivers,d.cars,d.exp].every(Array.isArray))throw 0;d.cars26=d.cars26||[];d.rates.o6??=1075;db=d;save();draw();toast('Backup restored')}).catch(()=>toast('This file is not a backup from this app'));
+ t.files[0]?.text().then(s=>{const d=JSON.parse(s);if(!d.rates||![d.bills,d.drivers,d.cars,d.exp].every(Array.isArray))throw 0;d.cars26=d.cars26||[];d.inc=d.inc||{};d.rates.o6??=1075;db=d;save();draw();toast('Backup restored')}).catch(()=>toast('This file is not a backup from this app'));
 });
 gate('Loading…');
 auth.onAuthStateChanged(u=>{
- stops.forEach(x=>x());stops=[];ready.clear();known.clear();db.bills=[];db.exp=[];db.drivers=[];db.cars=[];db.cars26=[];
+ stops.forEach(x=>x());stops=[];ready.clear();known.clear();db.bills=[];db.exp=[];db.drivers=[];db.cars=[];db.cars26=[];db.inc={};
  if(!u)return gate('Sign in to continue');
  if(!ALLOWED.includes(u.email.toLowerCase())){auth.signOut().then(()=>gate('This account does not have access'));return}
  $('#v').innerHTML='<div class="c"><h2>Loading…</h2></div>';listen();
