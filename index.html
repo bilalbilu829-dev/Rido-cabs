@@ -23,13 +23,14 @@ small{color:var(--m);display:block}
 .tabs{display:flex;background:var(--b);border-radius:18px;padding:4px;margin-bottom:12px}.tabs button{flex:1;border:0;background:none;padding:11px;border-radius:14px;font:inherit;color:var(--k)}.tabs .on{background:#fff}
 pre{white-space:pre-wrap;font:15px/1.5 system-ui}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid var(--b);padding:8px 2px calc(8px + env(safe-area-inset-bottom))}
-nav button{flex:1;border:0;background:none;font:10px system-ui;color:var(--m)}nav i{display:block;font-style:normal;font-size:20px;border-radius:20px;padding:3px}nav .on{color:var(--k);font-weight:700}nav .on i{background:var(--y)}
+nav button{flex:1;border:0;background:none;font:11px system-ui;color:var(--m)}nav i{display:block;font-style:normal;font-size:20px;border-radius:20px;padding:3px}nav .on{color:var(--k);font-weight:700}nav .on i{background:var(--y)}
 svg{width:100%;height:auto;font-size:11px;fill:var(--m)}
 </style></head><body><h1>Rido <span>Cabs</span></h1><main id="v"></main><nav id="n"></nav>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 firebase.initializeApp({
  apiKey:"AIzaSyA0dhIhVJIo89itoPIzarixy7rh-lintKw",
@@ -42,9 +43,9 @@ firebase.initializeApp({
 </script>
 <script>
 const $=s=>document.querySelector(s),ALLOWED=['muhdyaseenckd@gmail.com','bilaltk829@gmail.com'];
-let db={rates:{dr:1300,di:50,or:1050,oi:30,o6:1075},drivers:[],cars:[],cars26:[],inc:{},phones:{},bills:[],exp:[]};
+let db={rates:{dr:1300,di:50,or:1050,oi:30,o6:1075},drivers:[],cars:[],cars26:[],inc:{},phones:{},dep:{total:41000,a25:10000,a26:15000,cars:[]},bills:[],exp:[]};
 const auth=firebase.auth(),fs=firebase.firestore(),known=new Map();
-const records=()=>[['meta/config',{rates:db.rates,drivers:db.drivers,cars:db.cars,cars26:db.cars26,inc:db.inc,phones:db.phones}],...db.bills.map(x=>['bills/'+x.id,x]),...db.exp.map(x=>['exp/'+x.id,x])];
+const records=()=>[['meta/config',{rates:db.rates,drivers:db.drivers,cars:db.cars,cars26:db.cars26,inc:db.inc,phones:db.phones,dep:db.dep}],...db.bills.map(x=>['bills/'+x.id,x]),...db.exp.map(x=>['exp/'+x.id,x])];
 const failed=()=>toast('Could not sync. Check the internet and reload.');
 /* writes only what changed, so one person's save does not replace the other's bills */
 function save(){
@@ -60,7 +61,7 @@ function listen(){
   for(const p of[...known.keys()])if(p.startsWith(c+'/'))known.delete(p);
   db[c].forEach(x=>known.set(c+'/'+x.id,JSON.stringify(x)));got(c,q.metadata.hasPendingWrites)},failed));
  stops.push(fs.doc('meta/config').onSnapshot(d=>{
-  if(d.exists){const{rates,drivers,cars,cars26=[],inc={},phones={}}=d.data();rates.o6??=1075;Object.assign(db,{rates,drivers,cars,cars26,inc,phones});known.set('meta/config',JSON.stringify({rates,drivers,cars,cars26,inc,phones}))}
+  if(d.exists){const{rates,drivers,cars,cars26=[],inc={},phones={},dep=DEP()}=d.data();rates.o6??=1075;Object.assign(db,{rates,drivers,cars,cars26,inc,phones,dep});known.set('meta/config',JSON.stringify({rates,drivers,cars,cars26,inc,phones,dep}))}
   got('meta',d.metadata.hasPendingWrites)},failed));
 }
 function gate(msg){$('#n').innerHTML='';$('#v').innerHTML=`<div class="c"><h2>${msg}</h2><button class="btn" id="login">Sign in with Google</button></div>`}
@@ -233,8 +234,82 @@ function incentivePage(){
 <b>Owner rent ${R(base-n*STEP)} / day</b><small>Extra profit ${R(days*n*STEP)}</small></div>`}).join('');
  return nav(p)+hero('Incentive this week',R(sum(within(db.bills,p),incentive)),over?'Tick the completed incentives':'You can tick after this week ends')+(rows||list('','','Add vehicles in Settings.'));
 }
+const DEP=()=>({total:41000,a25:10000,a26:15000,cars:[]});
+function depositPage(){
+ const d=db.dep||DEP(),used=sum(d.cars,c=>+c.amt);
+ return hero('Balance deposit at Everest Fleet',R(Math.max(d.total-used,0)),`<small style="text-align:left">Used deposit ${R(used)}<br>Total paid ${R(d.total)}</small>`)+
+ `<div class="c"><h2>Amounts ₹</h2>${[['total','Total deposit paid'],['a25','2025 car'],['a26','2026 car']].map(([k,l])=>`<label>${l}<input type="number" data-d="${k}" value="${d[k]}"></label>`).join('')}</div>
+<div class="c"><h2>Take a vehicle</h2><input id="dno" list="dl" placeholder="Vehicle number"><datalist id="dl">${[...db.cars,...db.cars26].map(c=>`<option value="${esc(c)}">`).join('')}</datalist><label>Model<select id="dmodel"><option value="25">2025</option><option value="26">2026</option></select></label><button class="btn" data-a="depadd">Add vehicle</button></div>`+
+ list('Vehicles using deposit',d.cars.map((c,i)=>`<div class="row"><div><b>${esc(c.no)}</b><small>20${c.model} model</small></div><button class="del" data-a="depdrop" data-i="${i}">Drop</button></div><input type="number" data-da="${i}" value="${c.amt}">`).join(''),'No vehicles added yet.');
+}
+/* weekly company statement */
+let chk=null;
+const key=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const num=v=>+String(v??'').replace(/[,₹\s]/g,'')||0;
+const EARN=['Uber Rev','Uber Cash','Uber Toll','Driver Tip','Regulatory Adjustment'];
+const ADJ=['Adjustment','Uber Incentive','QC Incentive','Penalty','RTO Fine','Double Driver Charge','Half day adj','Repair adj','Servicing adj','Ola Security','Ola Bank Transfer','Ola toll adj','ND Penalty','Kuber Amount','Car QR Code Amount'];
+function readSheet(rows){
+ if(!rows.length||!['Car Number','Days','Lease Amount','Uber Rev','Uber Cash','OS'].every(k=>k in rows[0]))throw 0;
+ const cars=[];let cur,total=null;
+ for(const r of rows){
+  const name=String(r['Car Number']).trim();
+  if(/^total/i.test(name)){total=num(r.OS);continue}
+  if(name){cur={no:name,model:String(r['Car Model']),start:String(r['Start Date']),end:String(r['End Date']),days:num(r.Days),lease:num(r['Lease Amount']),rental:num(r['Rental Amount']),ins:num(r['Insurance Cover']),os:num(r.OS),sum:{}};cars.push(cur)}
+  if(cur)for(const k of[...EARN,...ADJ])cur.sum[k]=(cur.sum[k]||0)+num(r[k]);
+  /* any Uber Pass or Expense column is a charge against the car */
+  if(cur)for(const k in r)if(/uber\s*pass|expense/i.test(k)){cur.hasPass=true;cur.pass=(cur.pass||0)+Math.abs(num(r[k]))}
+ }
+ if(!cars.length||cars.some(c=>!/^\d{4}-\d\d-\d\d$/.test(c.start)||!/^\d{4}-\d\d-\d\d$/.test(c.end)))throw 0;
+ return{cars,total};
+}
+function checkCar(c,from,to){
+ const bad=[],note=[],s=c.sum,differ=(a,b)=>Math.abs(a-b)>1.5;
+ const is2026=c.model.includes('2026')||db.cars26.some(x=>key(x)===key(c.no));
+ const lv=level(weekOf(c.start),db.cars26.concat(db.cars).find(x=>key(x)===key(c.no))||c.no);
+ const rate=(is2026?+db.rates.o6:+db.rates.or)-lv*STEP;
+ const cmp=(label,sheet,ours)=>{if(differ(sheet,ours))bad.push(`${label}: sheet ${r2(sheet)}, ours ${r2(ours)} (difference ${r2(sheet-ours)})`)};
+ cmp(`Daily rent (incentive ticks ${lv})`,c.lease,rate);
+ cmp('Total rent',c.rental,c.days*c.lease);
+ cmp('Insurance',c.ins,Math.ceil(c.days)*db.rates.oi);
+ const adj=sum(ADJ,k=>s[k]);
+ cmp('Final amount (OS)',c.os,sum(EARN,k=>s[k])-c.rental-c.ins+adj-(c.pass||0));
+ const b=db.bills.filter(x=>key(x.car)===key(c.no)&&x.date>=from&&x.date<=to);
+ if(!b.length)note.push('No saved bills for this car, so bills were not compared');
+ else{
+  cmp('Days (bills)',c.days,sum(b,x=>+x.days));
+  cmp('Total earnings (bills)',s['Uber Rev'],sum(b,x=>+x.earn));
+  cmp('Cash collection (bills)',Math.abs(s['Uber Cash']),sum(b,x=>Math.abs(+x.cash)));
+  cmp('Refund / toll (bills)',s['Uber Toll'],sum(b,x=>+x.toll));
+  if(c.hasPass)cmp('Expense / Uber Pass (bills)',c.pass,sum(b,x=>+x.exp));
+ }
+ for(const k of ADJ)if(s[k])note.push(`${k}: ${r2(s[k])}`);
+ return{bad,note,billExp:sum(b,x=>+x.exp),adj};
+}
+function excelPage(){
+ const up=`<div class="c"><h2>Company sheet</h2><label>Upload Excel or CSV<input type="file" id="xl" accept=".csv,.xlsx,.xls"></label></div>`;
+ if(!chk)return up;
+ const{cars,total}=chk,from=cars.map(c=>c.start).sort()[0],to=cars.map(c=>c.end).sort().pop();
+ const res=cars.map(c=>({c,...checkCar(c,from,to)})),all=k=>sum(cars,c=>c.sum[k]),os=sum(cars,c=>c.os),pay=total??os;
+ const totalBad=total!==null&&Math.abs(total-os)>1.5;
+ const wrong=res.filter(x=>x.bad.length).length+(totalBad?1:0);
+ const row=(l,v)=>`<div class="row"><span>${l}</span><b>${v}</b></div>`;
+ return up+hero(pay<0?'Pay to company':'Company pays you',R(Math.abs(pay)),`${dmy(from)} – ${dmy(to)}<br>${wrong?'❌ '+wrong+' to check':'✅ All correct'}`)+
+ res.map(({c,bad,note,billExp})=>`<div class="c"><h2>${bad.length?'❌':'✅'} ${esc(c.no)}</h2>${row('Earnings',R(c.sum['Uber Rev']))}${row('Cash collected',R(Math.abs(c.sum['Uber Cash'])))}${row('Earnings − cash',R(c.sum['Uber Rev']+c.sum['Uber Cash']))}${row('Final (OS)',R(c.os))}${c.hasPass?row('Expense / Uber Pass (sheet)',R(c.pass)):''}${billExp?row('Expense in bills',R(billExp)):''}${bad.map(t=>`<p style="color:var(--r);margin-top:8px">${esc(t)}</p>`).join('')}${note.map(t=>`<small>${esc(t)}</small>`).join('')}</div>`).join('')+
+ `<div class="c"><h2>Week totals</h2>${row('Earnings',R(all('Uber Rev')))}${row('Cash collected',R(Math.abs(all('Uber Cash'))))}${row('Refund / toll',R(all('Uber Toll')))}${row('Rent',R(sum(cars,c=>c.rental)))}${row('Insurance',R(sum(cars,c=>c.ins)))}${row('Adjustments',R(sum(res,x=>x.adj)))}${row('Expense / Uber Pass (sheet)',R(sum(cars,c=>c.pass||0)))}${row('Expense in bills',R(sum(res,x=>x.billExp)))}${totalBad?`<p style="color:var(--r)">Total row ${R(total)} does not match the cars' sum ${R(os)}</p>`:''}</div>`;
+}
+async function readExcel(file){
+ try{
+  const wb=XLSX.read(await file.arrayBuffer(),{type:'array',raw:true});
+  chk=readSheet(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''}));
+ }catch(e){chk=null;toast('Could not read this sheet. Use the company statement file.')}
+ draw();
+}
+const SUB=['Drivers','Incentive','Excel','Deposit','Settings'],NAMES={Drivers:'Driver performance',Excel:'Excel check',Deposit:'Everest Fleet deposit'};
 const pages={
+More:()=>`<h2>More</h2>`+SUB.map(k=>`<button class="btn" data-t="${k}" style="background:#fff;text-align:left;margin:0 0 10px">${icons[k]} ${NAMES[k]||k} ›</button>`).join(''),
 Incentive:incentivePage,
+Excel:excelPage,
+Deposit:depositPage,
 Bill:()=>`<div class="c"><h2>Upload screenshot</h2><label>Select 1 or 2 Uber screenshots<input type="file" id="shots" accept="image/*" multiple></label><small id="shotmsg">${shotMsg}</small></div>
 <div class="c"><h2>Paste bill</h2><textarea id="raw" rows="8" placeholder="Paste the bill text here">${esc(raw)}</textarea><button class="btn" data-a="fill">Fill from bill</button></div>
 <div class="c"><pre id="pre">${esc(billText())}</pre><button class="btn gr" data-a="savebill">Save bill</button><button class="btn gr" data-a="wa">Send on WhatsApp</button></div>
@@ -253,8 +328,8 @@ Settings:()=>`<div class="c"><h2>Daily rates ₹</h2><div class="two">${[['dr','
 <div class="c"><h2>Backup</h2><small>Save a copy, then upload it to your Google Drive.</small><button class="btn" data-a="backup">Save backup file</button><label>Restore from a backup file<input type="file" id="file" accept=".json"></label></div>`+
 [['drivers','Driver info','Driver name'],['cars','2025 model vehicles','Vehicle number'],['cars26','2026 model vehicles','Vehicle number']].map(([k,t,ph])=>`<div class="c"><h2>${t}</h2>${db[k].map((x,i)=>`<div class="row"><b>${esc(x)}</b><button class="del" data-a="del_${k}" data-i="${i}">Delete</button></div>${k==='drivers'?`<input type="tel" data-ph="${i}" placeholder="WhatsApp number" value="${esc((db.phones||{})[x])}">`:''}`).join('')}<input id="new_${k}" placeholder="${ph}">${k==='drivers'?'<input type="tel" id="new_phone" placeholder="WhatsApp number">':''}<button class="btn" data-a="add_${k}">Add</button></div>`).join('')
 };
-const icons={Bill:'🧾',Payments:'🕘',Week:'📅',Month:'📊',Drivers:'👥',Expenses:'👛',Settings:'⚙️',Incentive:'🎯'};
-function draw(){$('#v').innerHTML=pages[tab]();$('#n').innerHTML=Object.keys(icons).map(k=>`<button class="${k===tab?'on':''}" data-t="${k}"><i>${icons[k]}</i>${k}</button>`).join('')}
+const icons={Bill:'🧾',Payments:'🕘',Week:'📅',Month:'📊',Drivers:'👥',Expenses:'👛',Settings:'⚙️',Incentive:'🎯',More:'☰',Excel:'📄',Deposit:'🏦'};
+function draw(){const sub=SUB.includes(tab);$('#v').innerHTML=(sub?'<button class="btn" data-t="More" style="margin:0 0 12px">‹ Back</button>':'')+pages[tab]();$('#n').innerHTML=Object.keys(icons).filter(k=>!SUB.includes(k)).map(k=>`<button class="${k===tab||sub&&k==='More'?'on':''}" data-t="${k}"><i>${icons[k]}</i>${k}</button>`).join('')}
 
 addEventListener('click',e=>{
  const el=e.target.closest('button');if(!el)return;
@@ -269,6 +344,8 @@ addEventListener('click',e=>{
   if(db.bills.some(x=>x.driver===f.driver&&x.date===f.date))return toast('A bill for this driver and date is already saved');
   db.bills.push({...f,days:+f.days,id:Date.now(),rates:{...db.rates},paid:0});f=blank();raw='';shotMsg='';toast('Bill saved to Payments')}
  else if(a==='inc'){const p=range('Week'),car=[...db.cars,...db.cars26][i],l=+el.dataset.l;if(iso(p.z)>=iso(new Date()))return;const k=iso(p.a)+'|'+car;db.inc={...db.inc,[k]:level(iso(p.a),car)===l?l-1:l}}
+ else if(a==='depadd'){const no=$('#dno').value.trim(),model=$('#dmodel').value,d=db.dep||DEP();if(!no)return toast('Enter the vehicle number');if(d.cars.some(c=>key(c.no)===key(no)))return toast('Already added');db.dep={...d,cars:[...d.cars,{no,model,amt:+d['a'+model]}]}}
+ else if(a==='depdrop'){if(el.textContent==='Drop'){el.textContent='Tap again';return}db.dep={...db.dep,cars:db.dep.cars.filter((c,n)=>n!=i)}}
  else if(a==='accept')b.paid=Date.now();
  else if(a==='undo')b.paid=0;
  else if(a==='delbill'){if(el.textContent==='Delete'){el.textContent='Tap again';return}db.bills=db.bills.filter(x=>x!==b)}
@@ -289,12 +366,15 @@ addEventListener('change',e=>{const t=e.target,k=t.dataset.r;
  if(t.dataset.ph!==undefined){db.phones={...db.phones,[db.drivers[t.dataset.ph]]:t.value.trim()};save()}
  if(k){db.rates[k]=+t.value;save();if(tab==='Month')draw()}
  if(t.id==='shots'&&t.files.length)readShots([...t.files]);
+ if(t.dataset.d){db.dep={...(db.dep||DEP()),[t.dataset.d]:+t.value};save();draw()}
+ if(t.dataset.da!==undefined){db.dep={...db.dep,cars:db.dep.cars.map((c,n)=>n==t.dataset.da?{...c,amt:+t.value}:c)};save();draw()}
+ if(t.id==='xl'&&t.files.length)readExcel(t.files[0]);
  if(t.id!=='file')return;
- t.files[0]?.text().then(s=>{const d=JSON.parse(s);if(!d.rates||![d.bills,d.drivers,d.cars,d.exp].every(Array.isArray))throw 0;d.cars26=d.cars26||[];d.inc=d.inc||{};d.phones=d.phones||{};d.rates.o6??=1075;db=d;save();draw();toast('Backup restored')}).catch(()=>toast('This file is not a backup from this app'));
+ t.files[0]?.text().then(s=>{const d=JSON.parse(s);if(!d.rates||![d.bills,d.drivers,d.cars,d.exp].every(Array.isArray))throw 0;d.cars26=d.cars26||[];d.inc=d.inc||{};d.phones=d.phones||{};d.dep=d.dep||DEP();d.rates.o6??=1075;db=d;save();draw();toast('Backup restored')}).catch(()=>toast('This file is not a backup from this app'));
 });
 gate('Loading…');
 auth.onAuthStateChanged(u=>{
- stops.forEach(x=>x());stops=[];ready.clear();known.clear();db.bills=[];db.exp=[];db.drivers=[];db.cars=[];db.cars26=[];db.inc={};db.phones={};
+ stops.forEach(x=>x());stops=[];ready.clear();known.clear();db.bills=[];db.exp=[];db.drivers=[];db.cars=[];db.cars26=[];db.inc={};db.phones={};db.dep=DEP();chk=null;
  if(!u)return gate('Sign in to continue');
  if(!ALLOWED.includes(u.email.toLowerCase())){auth.signOut().then(()=>gate('This account does not have access'));return}
  $('#v').innerHTML='<div class="c"><h2>Loading…</h2></div>';listen();
